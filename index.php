@@ -1,22 +1,27 @@
+<?php
+// index.php - Delivery Operations Tracker Dashboard
+require_once __DIR__ . '/functions.php';
+
+$dayId = isset($_GET['dayId']) && !empty($_GET['dayId']) ? (int)$_GET['dayId'] : null;
+$data = getDashboardData($dayId);
+
+$day = $data['deliveryDay'];
+$summary = $data['summary'];
+$wards = $data['wards'];
+$logs = $data['logs'];
+$availableRuns = $data['availableRuns'];
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#0f172a">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Delivery Tracker - Operations Dashboard</title>
-    <meta name="description" content="Production-ready internal delivery tracking operations tool for card distribution management.">
-    <!-- Google Fonts Inter -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
 
-    <!-- Executive Header -->
+    <!-- Header Bar -->
     <header class="header">
         <div class="header-inner">
             <div class="header-brand">
@@ -33,14 +38,20 @@
             </div>
 
             <div class="header-actions">
-                <div class="date-selector-wrapper">
-                    <label for="dateSelector">Run:</label>
-                    <select id="dateSelector" class="date-selector">
-                        <option value="">Loading Dates...</option>
-                    </select>
-                </div>
+                <?php if (!empty($availableRuns)): ?>
+                    <div class="date-selector-wrapper">
+                        <label for="dateSelector">Run:</label>
+                        <select id="dateSelector" class="date-selector">
+                            <?php foreach ($availableRuns as $run): ?>
+                                <option value="<?php echo $run['id']; ?>" <?php echo ($day && $day['id'] == $run['id']) ? 'selected' : ''; ?>>
+                                    <?php echo date('d M Y', strtotime($run['delivery_date'])); ?> (<?php echo htmlspecialchars($run['file_name']); ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endif; ?>
 
-                <button id="openReportModalBtn" class="btn btn-report" title="Send On-Demand Delivery Operations Email Report">
+                <button class="btn btn-report" onclick="openModal('reportModal')">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
                         <polyline points="22,6 12,13 2,6"></polyline>
@@ -48,7 +59,7 @@
                     <span>Send Report</span>
                 </button>
 
-                <button id="uploadBtn" class="btn btn-primary">
+                <button class="btn btn-primary" onclick="openModal('uploadModal')">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                         <polyline points="17 8 12 3 7 8"></polyline>
@@ -62,18 +73,31 @@
 
     <main class="container">
 
-        <!-- Empty State when no Excel uploaded -->
-        <div id="emptyState" class="empty-state" style="display: none;">
-            <div class="empty-state-icon">📊</div>
-            <h3>No Delivery Data Available</h3>
-            <p>Upload a delivery ward Excel file (e.g. <code>Ward Wise Count_14082026.xlsx</code>) to automatically generate your operations dashboard.</p>
-            <button class="btn btn-primary" onclick="document.getElementById('uploadBtn').click()">
-                Upload Excel File
-            </button>
-        </div>
+        <!-- Flash Alert Messages -->
+        <?php if (isset($_GET['success'])): ?>
+            <div style="background: #f0fdf4; border: 1px solid #86efac; color: #166534; padding: 0.85rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: 0.9rem; font-weight: 600;">
+                <?php echo htmlspecialchars($_GET['success']); ?>
+            </div>
+        <?php endif; ?>
 
-        <!-- Active Operations Dashboard Container -->
-        <div id="dashboardContent" style="display: none;">
+        <?php if (isset($_GET['error'])): ?>
+            <div style="background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; padding: 0.85rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: 0.9rem; font-weight: 600;">
+                <?php echo htmlspecialchars($_GET['error']); ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!$data['hasData']): ?>
+            <!-- Empty State when no Excel uploaded -->
+            <div class="empty-state">
+                <div class="empty-state-icon">📊</div>
+                <h3>No Delivery Data Available</h3>
+                <p>Upload a ward delivery Excel file (e.g. <code>Ward Wise Count_14082026.xlsx</code>) to automatically generate your operations dashboard.</p>
+                <button class="btn btn-primary" onclick="openModal('uploadModal')">
+                    Upload Excel File
+                </button>
+            </div>
+        <?php else: ?>
+            <!-- Active Operations Dashboard -->
 
             <!-- Sequential Workflow Instructions Banner -->
             <div class="workflow-banner">
@@ -95,50 +119,48 @@
                 </div>
             </div>
 
-            <!-- Top Summary Cards Grid -->
+            <!-- Summary Metrics Banner Grid -->
             <section class="summary-grid">
                 <div class="summary-card">
                     <div class="label">Total Wards</div>
-                    <div id="summaryTotalWards" class="value">0</div>
+                    <div class="value" id="summaryTotalWards"><?php echo $summary['totalWards']; ?></div>
                 </div>
-
                 <div class="summary-card">
                     <div class="label">Total Cards</div>
-                    <div id="summaryTotalCards" class="value">0</div>
+                    <div class="value" id="summaryTotalCards"><?php echo $summary['totalCards']; ?></div>
                 </div>
-
                 <div class="summary-card">
                     <div class="label">Departed Wards</div>
-                    <div id="summaryDeparted" class="value">0</div>
+                    <div class="value" id="summaryDepartedWards" style="color: #2563eb;"><?php echo $summary['departedWards']; ?></div>
                 </div>
-
+                <div class="summary-card">
+                    <div class="label">In Progress Wards</div>
+                    <div class="value" id="summaryInProgressWards" style="color: #b45309;"><?php echo $summary['inProgressWards']; ?></div>
+                </div>
                 <div class="summary-card highlight-completed">
                     <div class="label">Completed Wards</div>
-                    <div id="summaryCompleted" class="value">0</div>
+                    <div class="value" id="summaryCompletedWards"><?php echo $summary['completedWards']; ?></div>
                 </div>
-
                 <div class="summary-card highlight-progress">
                     <div class="label">Delivered Cards</div>
-                    <div id="summaryDelivered" class="value">0</div>
+                    <div class="value" id="summaryDeliveredCards"><?php echo $summary['totalDelivered']; ?></div>
                 </div>
-
                 <div class="summary-card highlight-pending">
                     <div class="label">Pending Cards</div>
-                    <div id="summaryPending" class="value">0</div>
+                    <div class="value" id="summaryPendingCards"><?php echo $summary['totalPending']; ?></div>
                 </div>
-
                 <div class="summary-card highlight-progress">
                     <div class="label">Overall Progress</div>
-                    <div id="summaryProgress" class="value">0%</div>
+                    <div class="value" id="summaryOverallProgress"><?php echo $summary['overallProgress']; ?>%</div>
                 </div>
             </section>
 
-            <!-- Main Ward Operations Table -->
+            <!-- Ward Operations Overview Table -->
             <section class="dashboard-card">
                 <div class="dashboard-card-header">
                     <h2>Ward Operations Overview</h2>
                     <div style="font-size: 0.8rem; color: var(--text-muted);">
-                        Sequential Workflow Enforced &bull; Real-time Multi-User Sync
+                        Sequential Workflow Enforced &bull; XAMPP MySQL Database
                     </div>
                 </div>
 
@@ -147,73 +169,165 @@
                         <thead>
                             <tr>
                                 <th>WARD</th>
-                                <th>TOTAL CARDS</th>
+                                <th>CARDS</th>
                                 <th>DEPARTED FROM OFFICE</th>
-                                <th>DELIVERY COMPLETED</th>
                                 <th>DELIVERED</th>
+                                <th>DELIVERY COMPLETED</th>
                                 <th>PENDING</th>
                                 <th>PROGRESS</th>
+                                <th>WORKFLOW STATUS</th>
                             </tr>
                         </thead>
                         <tbody id="wardTableBody">
-                            <!-- Populated dynamically via Vanilla JS -->
+                            <?php foreach ($wards as $ward): ?>
+                                <?php
+                                    $cards = (int)$ward['total_cards'];
+                                    $delivered = (int)$ward['delivered'];
+                                    $pending = max(0, $cards - $delivered);
+                                    $progress = $cards > 0 ? round(($delivered / $cards) * 100, 1) : 0;
+
+                                    $isDeparted = (int)$ward['departed'] === 1;
+                                    $isCompleted = (int)$ward['completed'] === 1;
+
+                                    $rowClass = $isCompleted ? 'row-completed' : ($isDeparted ? 'row-ready' : 'row-locked');
+                                ?>
+                                <tr id="ward-row-<?php echo $ward['id']; ?>" class="<?php echo $rowClass; ?>">
+                                    <td>
+                                        <div class="ward-title"><?php echo htmlspecialchars($ward['ward_name']); ?></div>
+                                        <?php if (!empty($ward['reg_info']) || !empty($ward['pkg_info'])): ?>
+                                            <div class="ward-sub">
+                                                <?php if (!empty($ward['reg_info'])): ?><span>REG: <?php echo htmlspecialchars($ward['reg_info']); ?></span><?php endif; ?>
+                                                <?php if (!empty($ward['reg_info']) && !empty($ward['pkg_info'])): ?><span> | </span><?php endif; ?>
+                                                <?php if (!empty($ward['pkg_info'])): ?><span>PKG: <?php echo htmlspecialchars($ward['pkg_info']); ?></span><?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td style="font-weight: 700; text-align: center;"><?php echo $cards; ?></td>
+                                    <td>
+                                        <label class="checkbox-label <?php echo $isDeparted ? 'is-departed' : ''; ?>">
+                                            <input type="checkbox" <?php echo $isDeparted ? 'checked' : ''; ?> onchange="toggleDeparted(<?php echo $ward['id']; ?>, <?php echo $isDeparted ? 'true' : 'false'; ?>)">
+                                            <span><?php echo $isDeparted ? '☑ Departed' : '☐ Not Departed'; ?></span>
+                                        </label>
+                                        <?php if ($ward['departed_at']): ?>
+                                            <span class="timestamp"><?php echo date('h:i A', strtotime($ward['departed_at'])); ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <input type="number" 
+                                               min="0" 
+                                               max="<?php echo $cards; ?>" 
+                                               class="delivered-input"
+                                               value="<?php echo $delivered; ?>"
+                                               <?php echo !$isDeparted ? 'disabled' : ''; ?>
+                                               onblur="submitDelivered(this, <?php echo $ward['id']; ?>, <?php echo $cards; ?>, <?php echo $isDeparted ? 'true' : 'false'; ?>)"
+                                               onkeydown="if(event.key==='Enter'){ submitDelivered(this, <?php echo $ward['id']; ?>, <?php echo $cards; ?>, <?php echo $isDeparted ? 'true' : 'false'; ?>); this.blur(); }"
+                                        >
+                                        <?php if (!$isDeparted): ?>
+                                            <span class="lock-hint">🔒 Depart First</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <label class="checkbox-label <?php echo $isCompleted ? 'is-completed' : (!$isDeparted ? 'is-disabled' : ''); ?>">
+                                            <input type="checkbox" 
+                                                   <?php echo !$isDeparted ? 'disabled' : ''; ?>
+                                                   <?php echo $isCompleted ? 'checked' : ''; ?>
+                                                   onchange="triggerCompletedToggle(<?php echo $ward['id']; ?>, '<?php echo htmlspecialchars($ward['ward_name'], ENT_QUOTES); ?>', <?php echo $isDeparted ? 'true' : 'false'; ?>, <?php echo $isCompleted ? 'true' : 'false'; ?>)"
+                                            >
+                                            <span><?php echo $isCompleted ? '☑ Completed' : '☐ Mark Complete'; ?></span>
+                                        </label>
+                                        <?php if ($ward['completed_at']): ?>
+                                            <span class="timestamp"><?php echo date('h:i A', strtotime($ward['completed_at'])); ?></span>
+                                        <?php endif; ?>
+                                        <?php if (!$isDeparted): ?>
+                                            <span class="lock-hint">🔒 Depart First</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td style="font-weight: 700; text-align: center; color: <?php echo $pending > 0 ? '#b45309' : '#15803d'; ?>;">
+                                        <?php echo $pending; ?>
+                                    </td>
+                                    <td>
+                                        <div style="font-weight: 700; font-size: 0.85rem;"><?php echo $progress; ?>%</div>
+                                        <div class="progress-bar-bg">
+                                            <div class="progress-bar-fill <?php echo $progress >= 100 ? 'fill-complete' : ''; ?>" style="width: <?php echo min(100, $progress); ?>%;"></div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <?php if ($isCompleted): ?>
+                                            <span class="status-badge status-completed">Completed</span>
+                                        <?php elseif ($isDeparted && $delivered > 0): ?>
+                                            <span class="status-badge status-in-progress">In Progress</span>
+                                        <?php elseif ($isDeparted): ?>
+                                            <span class="status-badge status-departed">Departed</span>
+                                        <?php else: ?>
+                                            <span class="status-badge status-not-departed">Not Departed</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
             </section>
 
-            <!-- Bottom Grid: Activity Log & Daily Delivery Summary -->
+            <!-- Bottom Grid: Recent Activity Log & Run Summary -->
             <div class="bottom-grid">
-                <!-- Activity Logs Panel -->
                 <section class="dashboard-card">
                     <div class="dashboard-card-header">
                         <h2>Recent Activity Log</h2>
                     </div>
-                    <ul id="activityLogList" class="log-list">
-                        <!-- Populated dynamically -->
+                    <ul class="log-list">
+                        <?php if (empty($logs)): ?>
+                            <li class="log-item"><span class="log-message">No activity recorded yet</span></li>
+                        <?php else: ?>
+                            <?php foreach ($logs as $log): ?>
+                                <li class="log-item">
+                                    <span class="log-message"><?php echo htmlspecialchars($log['details']); ?></span>
+                                    <span class="log-time"><?php echo date('h:i A', strtotime($log['created_at'])); ?></span>
+                                </li>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                     </ul>
                 </section>
 
-                <!-- End of Day Delivery Summary Panel -->
                 <section class="dashboard-card">
                     <div class="dashboard-card-header">
                         <h2>Delivery Run Summary</h2>
-                        <span id="activeDateBadge" class="pending-badge">Current Run</span>
+                        <span class="status-badge status-departed">Run #<?php echo $day['id']; ?></span>
                     </div>
                     <div class="daily-summary-box">
                         <div class="summary-row">
                             <span class="label">Total Wards</span>
-                            <span id="eodTotalWards" class="val">0</span>
+                            <span class="val"><?php echo $summary['totalWards']; ?></span>
+                        </div>
+                        <div class="summary-row">
+                            <span class="label">Departed Wards</span>
+                            <span class="val" style="color: #2563eb;"><?php echo $summary['departedWards']; ?></span>
                         </div>
                         <div class="summary-row">
                             <span class="label">Completed Wards</span>
-                            <span id="eodCompleted" class="val" style="color: var(--success-text);">0</span>
-                        </div>
-                        <div class="summary-row">
-                            <span class="label">Pending Wards</span>
-                            <span id="eodPendingWards" class="val" style="color: var(--warning-text);">0</span>
+                            <span class="val" style="color: #15803d;"><?php echo $summary['completedWards']; ?></span>
                         </div>
                         <div class="summary-row">
                             <span class="label">Total Cards</span>
-                            <span id="eodTotalCards" class="val">0</span>
+                            <span class="val"><?php echo $summary['totalCards']; ?></span>
                         </div>
                         <div class="summary-row">
                             <span class="label">Delivered Cards</span>
-                            <span id="eodDelivered" class="val" style="color: var(--primary);">0</span>
+                            <span class="val" style="color: #2563eb;"><?php echo $summary['totalDelivered']; ?></span>
                         </div>
                         <div class="summary-row">
                             <span class="label">Pending Cards</span>
-                            <span id="eodPendingCards" class="val" style="color: var(--warning-text);">0</span>
+                            <span class="val" style="color: #b45309;"><?php echo $summary['totalPending']; ?></span>
                         </div>
-                        <div class="summary-row" style="padding-top: 1rem; border-top: 2px solid var(--border-color);">
+                        <div class="summary-row" style="padding-top: 0.85rem; border-top: 2px solid var(--border-color);">
                             <span class="label" style="font-size: 1rem; font-weight: 700;">Overall Progress</span>
-                            <span id="eodProgress" class="val" style="font-size: 1.2rem; font-weight: 700; color: var(--primary);">0%</span>
+                            <span class="val" style="font-size: 1.2rem; font-weight: 700; color: var(--primary);"><?php echo $summary['overallProgress']; ?>%</span>
                         </div>
                     </div>
                 </section>
             </div>
 
-        </div>
+        <?php endif; ?>
 
     </main>
 
@@ -222,28 +336,20 @@
         <div class="modal">
             <div class="modal-header">
                 <h3>Upload New Excel File</h3>
-                <button id="modalClose" class="modal-close">&times;</button>
+                <button class="modal-close" onclick="closeModal('uploadModal')">&times;</button>
             </div>
-            <form id="uploadForm">
+            <form action="upload.php" method="POST" enctype="multipart/form-data">
                 <div class="modal-body">
-                    <div id="dropzone" class="dropzone">
+                    <label class="dropzone" for="excelFileInput">
                         <div class="dropzone-icon">📁</div>
-                        <p><strong>Click to select</strong> or drag and drop your Excel file here</p>
+                        <p><strong>Click to select</strong> your Excel file</p>
                         <span class="hint">Supports .xlsx and .xls files (e.g., Ward Wise Count_14082026.xlsx)</span>
-                        <input type="file" id="excelFileInput" class="file-input" accept=".xlsx, .xls" required>
-                    </div>
-
-                    <div id="selectedFileInfo" class="selected-file-info">
-                        Selected: <span id="selectedFileName">file.xlsx</span>
-                    </div>
-
-                    <div style="margin-top: 1rem; padding: 0.75rem; background: var(--warning-bg); border: 1px solid #fde68a; border-radius: var(--radius-sm); font-size: 0.8rem; color: var(--warning-text);">
-                        <strong>Note:</strong> Uploading a new Excel file creates a new delivery run. Previous records will be preserved in history.
-                    </div>
+                        <input type="file" id="excelFileInput" name="excel_file" class="file-input" accept=".xlsx, .xls" required>
+                    </label>
+                    <div id="selectedFileInfo" class="selected-file-info"></div>
                 </div>
-
                 <div class="modal-footer">
-                    <button type="button" id="cancelUploadBtn" class="btn btn-secondary">Cancel</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('uploadModal')">Cancel</button>
                     <button type="submit" class="btn btn-primary">Process & Load Dashboard</button>
                 </div>
             </form>
@@ -255,44 +361,48 @@
         <div class="modal">
             <div class="modal-header">
                 <h3>Send Delivery Operations Report</h3>
-                <button id="reportModalClose" class="modal-close">&times;</button>
+                <button class="modal-close" onclick="closeModal('reportModal')">&times;</button>
             </div>
-            <form id="reportForm">
+            <form id="sendReportForm">
                 <div class="modal-body">
-                    <div style="margin-bottom: 1rem;">
-                        <label for="recipientEmailInput" style="display: block; font-weight: 600; font-size: 0.875rem; margin-bottom: 0.4rem; color: var(--text-primary);">
-                            Recipient Email Address
-                        </label>
-                        <input 
-                            type="email" 
-                            id="recipientEmailInput" 
-                            class="form-control" 
-                            placeholder="e.g. mohammed.saluji24@sakec.ac.in" 
-                            value="mohammed.saluji24@sakec.ac.in" 
-                            required 
-                            style="width: 100%; padding: 0.65rem 0.85rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.95rem;"
-                        >
-                        <span style="display: block; font-size: 0.75rem; color: var(--text-muted); margin-top: 0.35rem;">
-                            Enter the email address of the person who should receive this delivery run summary report.
-                        </span>
+                    <p style="font-size: 0.9rem; color: var(--text-primary); margin-bottom: 1rem;">
+                        This will generate and send today's delivery report HTML summary to configured Leader & Founder email addresses.
+                    </p>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); background: #eff6ff; padding: 0.75rem; border-radius: 6px; border: 1px solid #bfdbfe;">
+                        Recipients: <strong>mohammed.saluji24@sakec.ac.in</strong>
                     </div>
                 </div>
-
                 <div class="modal-footer">
-                    <button type="button" id="cancelReportBtn" class="btn btn-secondary">Cancel</button>
-                    <button type="submit" class="btn btn-report">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="22" y1="2" x2="11" y2="13"></line>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                        </svg>
-                        Send Report Now
-                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('reportModal')">Cancel</button>
+                    <button type="submit" class="btn btn-report">Send Report Now</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- Notification Toast Container -->
+    <!-- Confirm Completion Modal -->
+    <div id="confirmModal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Confirm Delivery Completion</h3>
+                <button class="modal-close" onclick="closeModal('confirmModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.95rem; color: var(--text-primary); margin-bottom: 1rem;">
+                    Are you sure you want to mark delivery for <strong id="confirmWardName"></strong> as <strong>Completed</strong>?
+                </p>
+                <div style="font-size: 0.8rem; color: var(--text-muted); background: #eff6ff; padding: 0.75rem; border-radius: 6px; border: 1px solid #bfdbfe;">
+                    This will record the official completion timestamp in MySQL database.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('confirmModal')">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="confirmCompletionAction()">Yes, Mark Completed</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
     <div id="toastContainer" class="toast-container"></div>
 
     <script src="assets/js/app.js"></script>

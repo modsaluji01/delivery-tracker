@@ -1,52 +1,65 @@
--- Delivery Tracker Database Schema
--- Compatible with MySQL 5.7+ / MariaDB 10.2+
+-- database/schema.sql
+-- Delivery Operations Tracker Database Schema
 
 CREATE DATABASE IF NOT EXISTS `delivery_tracker` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `delivery_tracker`;
 
--- 1. Table for Daily Delivery Runs / Excel Upload Days
+-- Table 1: Delivery Days (Runs)
 CREATE TABLE IF NOT EXISTS `delivery_days` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `delivery_date` DATE NOT NULL,
-    `filename` VARCHAR(255) NOT NULL,
-    `total_wards` INT NOT NULL DEFAULT 0,
+    `file_name` VARCHAR(255) NOT NULL,
     `total_cards` INT NOT NULL DEFAULT 0,
-    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY `idx_delivery_date` (`delivery_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `status` ENUM('active', 'archived') NOT NULL DEFAULT 'active',
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 2. Table for Ward Data belonging to a specific Delivery Day
+-- Table 2: Wards
 CREATE TABLE IF NOT EXISTS `wards` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `delivery_day_id` INT NOT NULL,
-    `ward_name` VARCHAR(100) NOT NULL,
+    `ward_name` VARCHAR(150) NOT NULL,
+    `reg_info` VARCHAR(255) DEFAULT NULL,
+    `pkg_info` VARCHAR(255) DEFAULT NULL,
     `total_cards` INT NOT NULL DEFAULT 0,
-    `reg_from` VARCHAR(100) NULL,
-    `reg_to` VARCHAR(100) NULL,
-    `pkg_from` VARCHAR(100) NULL,
-    `pkg_to` VARCHAR(100) NULL,
     `departed` TINYINT(1) NOT NULL DEFAULT 0,
-    `departed_at` DATETIME NULL,
+    `departed_at` DATETIME DEFAULT NULL,
     `delivered` INT NOT NULL DEFAULT 0,
     `completed` TINYINT(1) NOT NULL DEFAULT 0,
-    `completed_at` DATETIME NULL,
-    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (`delivery_day_id`) REFERENCES `delivery_days`(`id`) ON DELETE CASCADE,
-    KEY `idx_day_ward` (`delivery_day_id`, `ward_name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `completed_at` DATETIME DEFAULT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (`delivery_day_id`) REFERENCES `delivery_days`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 3. Table for Real-time Activity Logs
+-- Table 3: Delivery Updates History
+CREATE TABLE IF NOT EXISTS `delivery_updates` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `ward_id` INT NOT NULL,
+    `previous_count` INT NOT NULL DEFAULT 0,
+    `new_count` INT NOT NULL DEFAULT 0,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (`ward_id`) REFERENCES `wards`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Table 4: Activity Logs
 CREATE TABLE IF NOT EXISTS `activity_logs` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `delivery_day_id` INT NOT NULL,
-    `ward_id` INT NULL,
-    `ward_name` VARCHAR(100) NOT NULL,
-    `action_type` VARCHAR(50) NOT NULL, -- 'uploaded', 'departed', 'delivered_update', 'completed'
-    `old_value` VARCHAR(100) NULL,
-    `new_value` VARCHAR(100) NULL,
-    `message` TEXT NOT NULL,
-    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`delivery_day_id`) REFERENCES `delivery_days`(`id`) ON DELETE CASCADE,
-    KEY `idx_day_activity` (`delivery_day_id`, `created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `ward_name` VARCHAR(150) DEFAULT NULL,
+    `action` VARCHAR(100) NOT NULL,
+    `details` TEXT NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (`delivery_day_id`) REFERENCES `delivery_days`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Table 5: Daily Report Logs
+CREATE TABLE IF NOT EXISTS `daily_report_logs` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `delivery_day_id` INT NOT NULL,
+    `report_date` DATE NOT NULL,
+    `recipients` TEXT NOT NULL,
+    `sent_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `unique_day_report` (`delivery_day_id`, `report_date`),
+    FOREIGN KEY (`delivery_day_id`) REFERENCES `delivery_days`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
