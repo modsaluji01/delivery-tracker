@@ -1,11 +1,23 @@
+# Node modules & Next.js build
+/node_modules/
+/.next/
+/out/
+/build/
+
+# Environment variables
+.env
+.env.local
+.env.production
+.env.development
+
+# Prisma SQLite local databases (if any)
+prisma/*.db
+prisma/*.db-journal
+
 # Dependencies & System
-/vendor/
 .DS_Store
 Thumbs.db
 *.log
-
-# Sensitive Configuration (Keep email.example.php tracked instead)
-config/email.php
 
 # Generated Reports & Uploads
 reports/*.html

@@ -1,0 +1,62 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model DeliveryDay {
+  id           Int              @id @default(autoincrement())
+  deliveryDate DateTime         @default(now())
+  fileName     String
+  totalCards   Int              @default(0)
+  status       String           @default("active")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  wards        Ward[]
+  logs         ActivityLog[]
+  reports      DailyReportLog[]
+}
+
+model Ward {
+  id            Int          @id @default(autoincrement())
+  deliveryDayId Int
+  wardName      String
+  regInfo       String?
+  pkgInfo       String?
+  totalCards    Int          @default(0)
+  departed      Boolean      @default(false)
+  departedAt    DateTime?
+  delivered     Int          @default(0)
+  completed     Boolean      @default(false)
+  completedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deliveryDay   DeliveryDay  @relation(fields: [deliveryDayId], references: [id], onDelete: Cascade)
+}
+
+model ActivityLog {
+  id            Int          @id @default(autoincrement())
+  deliveryDayId Int
+  wardName      String?
+  action        String
+  details       String?
+  createdAt     DateTime     @default(now())
+  deliveryDay   DeliveryDay  @relation(fields: [deliveryDayId], references: [id], onDelete: Cascade)
+}
+
+model DailyReportLog {
+  id            Int          @id @default(autoincrement())
+  deliveryDayId Int
+  reportDate    String       // Format: YYYY-MM-DD to prevent duplicate reports
+  recipients    String
+  sentAt        DateTime     @default(now())
+  status        String       @default("sent")
+  deliveryDay   DeliveryDay  @relation(fields: [deliveryDayId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryDayId, reportDate])
+}
