@@ -1,0 +1,19 @@
+# Dependencies & System
+/vendor/
+.DS_Store
+Thumbs.db
+*.log
+
+# Sensitive Configuration (Keep email.example.php tracked instead)
+config/email.php
+
+# Generated Reports & Uploads
+reports/*.html
+!reports/.gitkeep
+uploads/*.xlsx
+uploads/*.xls
+!uploads/.gitkeep
+
+# IDE & Editor settings
+.vscode/
+.idea/
