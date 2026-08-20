@@ -23,17 +23,18 @@ try {
         exit;
     }
 
-    $departedAt = $value ? date('Y-m-d H:i:s') : null;
-    $completed = $value ? $ward['completed'] : 0; // If un-departing, preserve or reset completion
-    $completedAt = $value ? $ward['completed_at'] : null;
-
-    $updateStmt = $pdo->prepare("UPDATE wards SET departed = ?, departed_at = ?, completed = ?, completed_at = ? WHERE id = ?");
-    $updateStmt->execute([$value ? 1 : 0, $departedAt, $completed, $completedAt, $wardId]);
-
-    $action = $value ? 'departed_office' : 'canceled_departure';
-    $details = $value 
-        ? "Ward '{$ward['ward_name']}' marked as Departed from Office" 
-        : "Ward '{$ward['ward_name']}' departure status reset to Not Departed";
+    if ($value) {
+        $departedAt = date('Y-m-d H:i:s');
+        $updateStmt = $pdo->prepare("UPDATE wards SET departed = 1, departed_at = ? WHERE id = ?");
+        $updateStmt->execute([$departedAt, $wardId]);
+        $action = 'departed_office';
+        $details = "Ward '{$ward['ward_name']}' marked as Departed from Office";
+    } else {
+        $updateStmt = $pdo->prepare("UPDATE wards SET departed = 0, departed_at = NULL, delivered = 0, completed = 0, completed_at = NULL WHERE id = ?");
+        $updateStmt->execute([$wardId]);
+        $action = 'canceled_departure';
+        $details = "Ward '{$ward['ward_name']}' departure status reset to Not Departed";
+    }
 
     logActivity($pdo, $ward['delivery_day_id'], $ward['ward_name'], $action, $details);
 

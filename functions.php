@@ -104,71 +104,32 @@ function getDashboardData($dayId = null) {
  * Log action into activity_logs table
  */
 function logActivity($pdo, $deliveryDayId, $wardName, $action, $details) {
-    $stmt = $pdo->prepare("INSERT INTO activity_logs (delivery_day_id, ward_name, action, details) VALUES (?, ?, ?, ?)");
-    $stmt->execute([$deliveryDayId, $wardName, $action, $details]);
+    $safeWardName = ($wardName !== null && trim((string)$wardName) !== '') ? trim((string)$wardName) : 'System';
+    $stmt = $pdo->prepare("INSERT INTO activity_logs (delivery_day_id, ward_name, action, action_type, details, message) VALUES (?, ?, ?, ?, ?, ?)");
+    $stmt->execute([$deliveryDayId, $safeWardName, $action, $action, $details, $details]);
 }
 
 /**
- * Pure PHP Excel Parser for .xlsx files (ZipArchive + XML parser)
+ * Pure PHP Excel / CSV Parser
  */
 function parseExcelFilePHP($filePath) {
-    $rows = [];
-    $zip = new ZipArchive();
+    $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
 
-    if ($zip->open($filePath) !== TRUE) {
-        return false;
-    }
-
-    // Shared Strings
-    $sharedStrings = [];
-    $sharedStringXML = $zip->getFromName('xl/sharedStrings.xml');
-    if ($sharedStringXML) {
-        $xml = simplexml_load_string($sharedStringXML);
-        if ($xml) {
-            foreach ($xml->si as $val) {
-                if (isset($val->t)) {
-                    $sharedStrings[] = (string)$val->t;
-                } else {
-                    $text = '';
-                    foreach ($val->r as $r) {
-                        $text .= (string)$r->t;
-                    }
-                    $sharedStrings[] = $text;
-                }
+    if ($ext === 'csv') {
+        $rows = [];
+        if (($handle = fopen($filePath, "r")) !== FALSE) {
+            while (($data = fgetcsv($handle, 2048, ",")) !== FALSE) {
+                $rows[] = array_map('trim', $data);
             }
+            fclose($handle);
         }
+        return $rows;
     }
 
-    // Sheet 1
-    $sheetXML = $zip->getFromName('xl/worksheets/sheet1.xml');
-    $zip->close();
-
-    if (!$sheetXML) {
-        return false;
+    require_once __DIR__ . '/includes/SimpleXLSX.php';
+    $xlsx = SimpleXLSX::parse($filePath);
+    if ($xlsx) {
+        return $xlsx->rows();
     }
-
-    $xml = simplexml_load_string($sheetXML);
-    if (!$xml) {
-        return false;
-    }
-
-    foreach ($xml->sheetData->row as $row) {
-        $rowCells = [];
-        foreach ($row->c as $cell) {
-            $attr = $cell->attributes();
-            $cellType = (string)$attr['t'];
-            $cellValue = (string)$cell->v;
-
-            if ($cellType === 's' && isset($sharedStrings[(int)$cellValue])) {
-                $rowCells[] = $sharedStrings[(int)$cellValue];
-            } else {
-                $rowCells[] = $cellValue;
-            }
-        }
-        if (!empty($rowCells)) {
-            $rows[] = $rowCells;
-        }
-    }
-
-    return $rows;
+    return false;
 }

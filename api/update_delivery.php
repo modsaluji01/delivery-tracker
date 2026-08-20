@@ -33,24 +33,27 @@ try {
         exit;
     }
 
-    if ($count > (int)$ward['total_cards']) {
-        echo json_encode(['success' => false, 'error' => "Delivered count ($count) cannot exceed total cards ({$ward['total_cards']})."]);
+    $totalCards = (int)$ward['total_cards'];
+    if ($count > $totalCards) {
+        echo json_encode(['success' => false, 'error' => "Delivered count ($count) cannot exceed total cards ({$totalCards})."]);
         exit;
     }
 
     $prevCount = (int)$ward['delivered'];
+    $isNowComplete = ($count === $totalCards);
+    $completedAt = $isNowComplete ? date('Y-m-d H:i:s') : null;
 
     // Update Ward
-    $updateStmt = $pdo->prepare("UPDATE wards SET delivered = ? WHERE id = ?");
-    $updateStmt->execute([$count, $wardId]);
+    $updateStmt = $pdo->prepare("UPDATE wards SET delivered = ?, completed = ?, completed_at = ? WHERE id = ?");
+    $updateStmt->execute([$count, $isNowComplete ? 1 : 0, $completedAt, $wardId]);
 
     // Record Delivery Update History
     $historyStmt = $pdo->prepare("INSERT INTO delivery_updates (ward_id, previous_count, new_count) VALUES (?, ?, ?)");
     $historyStmt->execute([$wardId, $prevCount, $count]);
 
     // Log Activity
-    $action = 'updated_delivered';
-    $details = "Ward '{$ward['ward_name']}' delivered count updated: {$prevCount} -> {$count} (Total: {$ward['total_cards']})";
+    $action = $isNowComplete ? 'completed_delivery' : 'updated_delivered';
+    $details = "Ward '{$ward['ward_name']}' delivered count updated: {$prevCount} -> {$count} (Total: {$totalCards})";
     logActivity($pdo, $ward['delivery_day_id'], $ward['ward_name'], $action, $details);
 
     echo json_encode([

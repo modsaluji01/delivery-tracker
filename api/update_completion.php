@@ -28,15 +28,20 @@ try {
         exit;
     }
 
-    $completedAt = $value ? date('Y-m-d H:i:s') : null;
+    $totalCards = (int)$ward['total_cards'];
 
-    $updateStmt = $pdo->prepare("UPDATE wards SET completed = ?, completed_at = ? WHERE id = ?");
-    $updateStmt->execute([$value ? 1 : 0, $completedAt, $wardId]);
-
-    $action = $value ? 'completed_delivery' : 'reopened_delivery';
-    $details = $value 
-        ? "Ward '{$ward['ward_name']}' delivery marked as COMPLETED" 
-        : "Ward '{$ward['ward_name']}' delivery reopened";
+    if ($value) {
+        $completedAt = date('Y-m-d H:i:s');
+        $updateStmt = $pdo->prepare("UPDATE wards SET completed = 1, completed_at = ?, delivered = ? WHERE id = ?");
+        $updateStmt->execute([$completedAt, $totalCards, $wardId]);
+        $action = 'completed_delivery';
+        $details = "Ward '{$ward['ward_name']}' delivery marked as COMPLETED ({$totalCards} cards delivered)";
+    } else {
+        $updateStmt = $pdo->prepare("UPDATE wards SET completed = 0, completed_at = NULL WHERE id = ?");
+        $updateStmt->execute([$wardId]);
+        $action = 'reopened_delivery';
+        $details = "Ward '{$ward['ward_name']}' delivery reopened";
+    }
 
     logActivity($pdo, $ward['delivery_day_id'], $ward['ward_name'], $action, $details);
 

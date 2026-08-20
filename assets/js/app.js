@@ -1,4 +1,4 @@
-/* assets/js/app.js - Delivery Tracker Dashboard Interactivity & AJAX Polling */
+/* assets/js/app.js - Delivery Tracker Dashboard Interactivity & Dynamic UI Sync */
 
 document.addEventListener('DOMContentLoaded', () => {
   // Global State
@@ -131,7 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Fetch Dashboard Data for Live Polling
+  // Fetch Dashboard Data for Live Polling & Instant UI Sync
   async function fetchDashboardData(dayId = '') {
     try {
       const url = dayId ? `api/dashboard_data.php?dayId=${dayId}` : 'api/dashboard_data.php';
@@ -145,7 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Update Dynamic DOM Elements
+  // Update Dynamic DOM Elements (Summary Cards, Wards Table, Activity Logs)
   function updateUI(data) {
     const summary = data.summary;
     if (document.getElementById('summaryTotalWards')) document.getElementById('summaryTotalWards').innerText = summary.totalWards;
@@ -156,6 +156,131 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('summaryDeliveredCards')) document.getElementById('summaryDeliveredCards').innerText = summary.totalDelivered;
     if (document.getElementById('summaryPendingCards')) document.getElementById('summaryPendingCards').innerText = summary.totalPending;
     if (document.getElementById('summaryOverallProgress')) document.getElementById('summaryOverallProgress').innerText = `${summary.overallProgress}%`;
+
+    // Render Ward Table Rows
+    const tbody = document.getElementById('wardTableBody');
+    if (tbody && data.wards) {
+      let rowsHtml = '';
+      data.wards.forEach(w => {
+        const cards = parseInt(w.total_cards, 10) || 0;
+        const delivered = parseInt(w.delivered, 10) || 0;
+        const pending = Math.max(0, cards - delivered);
+        const progress = cards > 0 ? Math.round((delivered / cards) * 1000) / 10 : 0;
+        const isDeparted = parseInt(w.departed, 10) === 1;
+        const isCompleted = parseInt(w.completed, 10) === 1;
+
+        const rowClass = isCompleted ? 'row-completed' : (isDeparted ? 'row-ready' : 'row-locked');
+        
+        let statusBadge = '<span class="status-badge status-not-departed">Not Departed</span>';
+        if (isCompleted) {
+          statusBadge = '<span class="status-badge status-completed">Completed</span>';
+        } else if (isDeparted && delivered > 0) {
+          statusBadge = '<span class="status-badge status-in-progress">In Progress</span>';
+        } else if (isDeparted) {
+          statusBadge = '<span class="status-badge status-departed">Departed</span>';
+        }
+
+        let regPkgSub = '';
+        if (w.reg_info || w.pkg_info) {
+          regPkgSub = `<div class="ward-sub">${w.reg_info ? 'REG: ' + escapeHtml(w.reg_info) : ''}${w.reg_info && w.pkg_info ? ' | ' : ''}${w.pkg_info ? 'PKG: ' + escapeHtml(w.pkg_info) : ''}</div>`;
+        }
+
+        const departedTime = w.departed_at ? `<span class="timestamp">${formatTime(w.departed_at)}</span>` : '';
+        const completedTime = w.completed_at ? `<span class="timestamp">${formatTime(w.completed_at)}</span>` : '';
+
+        rowsHtml += `
+          <tr id="ward-row-${w.id}" class="${rowClass}">
+            <td>
+              <div class="ward-title">${escapeHtml(w.ward_name)}</div>
+              ${regPkgSub}
+            </td>
+            <td style="font-weight: 700; text-align: center;">${cards}</td>
+            <td>
+              <label class="checkbox-label ${isDeparted ? 'is-departed' : ''}">
+                <input type="checkbox" ${isDeparted ? 'checked' : ''} onchange="toggleDeparted(${w.id}, ${isDeparted})">
+                <span>${isDeparted ? '☑ Departed' : '☐ Not Departed'}</span>
+              </label>
+              ${departedTime}
+            </td>
+            <td>
+              <input type="number" 
+                     min="0" 
+                     max="${cards}" 
+                     class="delivered-input"
+                     value="${delivered}"
+                     ${!isDeparted ? 'disabled' : ''}
+                     onblur="submitDelivered(this, ${w.id}, ${cards}, ${isDeparted})"
+                     onkeydown="if(event.key==='Enter'){ submitDelivered(this, ${w.id}, ${cards}, ${isDeparted}); this.blur(); }"
+              >
+              ${!isDeparted ? '<span class="lock-hint">🔒 Depart First</span>' : ''}
+            </td>
+            <td>
+              <label class="checkbox-label ${isCompleted ? 'is-completed' : (!isDeparted ? 'is-disabled' : '')}">
+                <input type="checkbox" 
+                       ${!isDeparted ? 'disabled' : ''}
+                       ${isCompleted ? 'checked' : ''}
+                       onchange="triggerCompletedToggle(${w.id}, '${escapeHtml(w.ward_name)}', ${isDeparted}, ${isCompleted})"
+                >
+                <span>${isCompleted ? '☑ Completed' : '☐ Mark Complete'}</span>
+              </label>
+              ${completedTime}
+              ${!isDeparted ? '<span class="lock-hint">🔒 Depart First</span>' : ''}
+            </td>
+            <td style="font-weight: 700; text-align: center; color: ${pending > 0 ? '#b45309' : '#15803d'};">
+              ${pending}
+            </td>
+            <td>
+              <div style="font-weight: 700; font-size: 0.85rem;">${progress}%</div>
+              <div class="progress-bar-bg">
+                <div class="progress-bar-fill ${progress >= 100 ? 'fill-complete' : ''}" style="width: ${Math.min(100, progress)}%;"></div>
+              </div>
+            </td>
+            <td>
+              ${statusBadge}
+            </td>
+          </tr>
+        `;
+      });
+      tbody.innerHTML = rowsHtml;
+    }
+
+    // Render Recent Activity Logs
+    const logList = document.querySelector('.log-list');
+    if (logList && data.logs) {
+      if (data.logs.length === 0) {
+        logList.innerHTML = '<li class="log-item"><span class="log-message">No activity recorded yet</span></li>';
+      } else {
+        let logsHtml = '';
+        data.logs.forEach(l => {
+          const msg = l.details || l.message || '';
+          const time = l.created_at ? formatTime(l.created_at) : '';
+          logsHtml += `
+            <li class="log-item">
+              <span class="log-message">${escapeHtml(msg)}</span>
+              <span class="log-time">${time}</span>
+            </li>
+          `;
+        });
+        logList.innerHTML = logsHtml;
+      }
+    }
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function formatTime(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
   // Auto Polling Every 4 Seconds
@@ -208,4 +333,24 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+
+  // Reset All Tracker Data
+  window.resetAllData = async function() {
+    try {
+      showToast('Clearing all tracker data...', 'info');
+      const res = await fetch('api/reset_all_data.php', { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        showToast(json.message, 'success');
+        closeModal('resetModal');
+        setTimeout(() => {
+          window.location.href = 'index.php?success=' + encodeURIComponent(json.message);
+        }, 600);
+      } else {
+        showToast(json.error || 'Failed to reset data', 'error');
+      }
+    } catch (err) {
+      showToast('Network error resetting data', 'error');
+    }
+  };
 });

@@ -174,16 +174,22 @@ try {
         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())
     ");
 
+    $index = 1;
     foreach ($wardsMap as $ward) {
+        $wName = isset($ward['ward_name']) ? trim((string)$ward['ward_name']) : '';
+        if ($wName === '') {
+            $wName = 'Ward ' . $index;
+        }
         $wardStmt->execute([
             $dayId,
-            $ward['ward_name'],
-            $ward['total_cards'],
-            $ward['reg_from'],
-            $ward['reg_to'],
-            $ward['pkg_from'],
-            $ward['pkg_to']
+            $wName,
+            (int)$ward['total_cards'],
+            $ward['reg_from'] ?? '',
+            $ward['reg_to'] ?? '',
+            $ward['pkg_from'] ?? '',
+            $ward['pkg_to'] ?? ''
         ]);
+        $index++;
     }
 
     // Log Activity

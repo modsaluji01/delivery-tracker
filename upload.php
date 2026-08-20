@@ -18,7 +18,7 @@ $fileName = basename($file['name']);
 $tmpPath = $file['tmp_name'];
 $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
 
-if ($ext !== 'xlsx' && $ext !== 'xls' && $ext !== 'csv') {
+if (!in_array($ext, ['xlsx', 'xls', 'csv'])) {
     header('Location: index.php?error=' . urlencode('Unsupported file format. Please upload an Excel (.xlsx or .xls) file.'));
     exit;
 }
@@ -35,54 +35,117 @@ if (!move_uploaded_file($tmpPath, $destPath)) {
     exit;
 }
 
-// Parse Excel rows
+// Parse Excel rows using SimpleXLSX
 $rows = parseExcelFilePHP($destPath);
 
-if (!$rows || count($rows) < 2) {
-    header('Location: index.php?error=' . urlencode('Uploaded Excel file is empty or missing data headers.'));
+if (!$rows || count($rows) < 1) {
+    header('Location: index.php?error=' . urlencode('Uploaded Excel file is empty or invalid.'));
     exit;
 }
 
-// Determine Header Column Indices
-$headers = array_map(function($h) {
-    return strtolower(trim((string)$h));
-}, $rows[0]);
-
+// 1. Dynamically locate header row & column indices
+$headerRowIdx = -1;
 $wardColIdx = -1;
 $cardColIdx = -1;
-$regColIdx = -1;
-$pkgColIdx = -1;
+$regFromColIdx = -1;
+$regToColIdx = -1;
+$pkgFromColIdx = -1;
+$pkgToColIdx = -1;
 
-foreach ($headers as $idx => $header) {
-    if (strpos($header, 'ward') !== false) $wardColIdx = $idx;
-    if (strpos($header, 'card') !== false || strpos($header, 'count') !== false || strpos($header, 'total') !== false) $cardColIdx = $idx;
-    if (strpos($header, 'reg') !== false) $regColIdx = $idx;
-    if (strpos($header, 'pkg') !== false || strpos($header, 'package') !== false || strpos($header, 'box') !== false) $pkgColIdx = $idx;
+foreach ($rows as $rIdx => $row) {
+    if (!is_array($row)) continue;
+    
+    foreach ($row as $cIdx => $cellVal) {
+        $clean = strtolower(trim((string)$cellVal));
+        if ($wardColIdx === -1 && ($clean === 'ward' || $clean === 'ward name' || $clean === 'wards')) {
+            $wardColIdx = $cIdx;
+        }
+        if ($cardColIdx === -1 && ($clean === 'cards' || $clean === 'card' || $clean === 'total cards' || $clean === 'cards count' || $clean === 'cards total')) {
+            $cardColIdx = $cIdx;
+        }
+        if ($regFromColIdx === -1 && (str_contains($clean, 'from reg') || str_contains($clean, 'reg from'))) {
+            $regFromColIdx = $cIdx;
+        }
+        if ($regToColIdx === -1 && (str_contains($clean, 'to reg') || str_contains($clean, 'reg to'))) {
+            $regToColIdx = $cIdx;
+        }
+        if ($pkgFromColIdx === -1 && (str_contains($clean, 'from pkg') || str_contains($clean, 'pkg from'))) {
+            $pkgFromColIdx = $cIdx;
+        }
+        if ($pkgToColIdx === -1 && (str_contains($clean, 'to pkg') || str_contains($clean, 'pkg to'))) {
+            $pkgToColIdx = $cIdx;
+        }
+    }
+
+    if ($wardColIdx !== -1 && $cardColIdx !== -1) {
+        $headerRowIdx = $rIdx;
+        break;
+    }
 }
 
-if ($wardColIdx === -1) $wardColIdx = 0;
-if ($cardColIdx === -1) $cardColIdx = 1;
+// Fallback search if exact match wasn't found
+if ($headerRowIdx === -1) {
+    foreach ($rows as $rIdx => $row) {
+        if (!is_array($row)) continue;
+        foreach ($row as $cIdx => $cellVal) {
+            $clean = strtolower(trim((string)$cellVal));
+            if ($wardColIdx === -1 && str_contains($clean, 'ward') && !str_contains($clean, 'reg') && !str_contains($clean, 'pkg')) {
+                $wardColIdx = $cIdx;
+            }
+            if ($cardColIdx === -1 && (str_contains($clean, 'card') || str_contains($clean, 'count') || str_contains($clean, 'total'))) {
+                $cardColIdx = $cIdx;
+            }
+        }
+        if ($wardColIdx !== -1 && $cardColIdx !== -1) {
+            $headerRowIdx = $rIdx;
+            break;
+        }
+    }
+}
+
+// Final fallback column positions
+if ($headerRowIdx === -1) {
+    $headerRowIdx = 0;
+    if ($wardColIdx === -1) $wardColIdx = 1;
+    if ($cardColIdx === -1) $cardColIdx = 6;
+}
 
 $mergedWards = [];
 $totalCardsSum = 0;
 
-for ($i = 1; $i < count($rows); $i++) {
+// 2. Process data rows starting after header row
+for ($i = $headerRowIdx + 1; $i < count($rows); $i++) {
     $row = $rows[$i];
-    if (empty($row)) continue;
+    if (empty($row) || !is_array($row)) continue;
 
     $rawWardName = isset($row[$wardColIdx]) ? trim((string)$row[$wardColIdx]) : '';
-    $rawCardCount = isset($row[$cardColIdx]) ? (int)$row[$cardColIdx] : 0;
 
-    // Ignore empty rows or Total summary rows
-    if (empty($rawWardName) || strtolower($rawWardName) === 'total' || strpos(strtolower($rawWardName), 'grand total') !== false) {
+    // Strict null & empty check
+    if ($rawWardName === '' || $rawWardName === null) {
         continue;
     }
 
-    $cardCount = max(0, $rawCardCount);
-    $regInfo = ($regColIdx !== -1 && isset($row[$regColIdx])) ? trim((string)$row[$regColIdx]) : '';
-    $pkgInfo = ($pkgColIdx !== -1 && isset($row[$pkgColIdx])) ? trim((string)$row[$pkgColIdx]) : '';
+    $lowerWard = strtolower($rawWardName);
 
-    $wardKey = strtolower($rawWardName);
+    // Ignore headers, totals, or summary labels
+    if (in_array($lowerWard, ['total', 'grand total', 'summary', 'subtotal', 'ward', 'ward name', 'cards', 'sr', 'sr.']) || 
+        str_starts_with($lowerWard, 'total') || str_starts_with($lowerWard, 'grand total')) {
+        continue;
+    }
+
+    $rawCardVal = isset($row[$cardColIdx]) ? trim((string)$row[$cardColIdx]) : '0';
+    $cardCount = max(0, (int)preg_replace('/[^0-9]/', '', $rawCardVal));
+
+    // Construct Registration and Package range strings if available
+    $regFrom = ($regFromColIdx !== -1 && isset($row[$regFromColIdx])) ? trim((string)$row[$regFromColIdx]) : '';
+    $regTo = ($regToColIdx !== -1 && isset($row[$regToColIdx])) ? trim((string)$row[$regToColIdx]) : '';
+    $pkgFrom = ($pkgFromColIdx !== -1 && isset($row[$pkgFromColIdx])) ? trim((string)$row[$pkgFromColIdx]) : '';
+    $pkgTo = ($pkgToColIdx !== -1 && isset($row[$pkgToColIdx])) ? trim((string)$row[$pkgToColIdx]) : '';
+
+    $regInfo = ($regFrom || $regTo) ? "Reg: {$regFrom} - {$regTo}" : '';
+    $pkgInfo = ($pkgFrom || $pkgTo) ? "Pkg: {$pkgFrom} - {$pkgTo}" : '';
+
+    $wardKey = $lowerWard;
 
     if (isset($mergedWards[$wardKey])) {
         $mergedWards[$wardKey]['total_cards'] += $cardCount;
@@ -105,7 +168,7 @@ for ($i = 1; $i < count($rows); $i++) {
 }
 
 if (empty($mergedWards)) {
-    header('Location: index.php?error=' . urlencode('Could not extract valid ward rows from uploaded Excel file.'));
+    header('Location: index.php?error=' . urlencode('Could not extract valid ward rows from uploaded Excel file. Ensure file contains Ward and Card columns.'));
     exit;
 }
 
@@ -119,21 +182,27 @@ try {
 
     // Create new Delivery Day
     $todayDate = date('Y-m-d');
-    $stmtDay = $pdo->prepare("INSERT INTO delivery_days (delivery_date, file_name, total_cards, status) VALUES (?, ?, ?, 'active')");
-    $stmtDay->execute([$todayDate, $fileName, $totalCardsSum]);
+    $stmtDay = $pdo->prepare("INSERT INTO delivery_days (delivery_date, file_name, filename, total_cards, total_wards, status) VALUES (?, ?, ?, ?, ?, 'active')");
+    $stmtDay->execute([$todayDate, $fileName, $fileName, $totalCardsSum, count($mergedWards)]);
     $deliveryDayId = $pdo->lastInsertId();
 
-    // Insert aggregated Wards
+    // Insert aggregated Wards with strict null checks
     $stmtWard = $pdo->prepare("INSERT INTO wards (delivery_day_id, ward_name, reg_info, pkg_info, total_cards, departed, delivered, completed) VALUES (?, ?, ?, ?, ?, 0, 0, 0)");
     
+    $index = 1;
     foreach ($mergedWards as $ward) {
+        $wName = isset($ward['ward_name']) ? trim((string)$ward['ward_name']) : '';
+        if ($wName === '') {
+            $wName = 'Ward ' . $index;
+        }
         $stmtWard->execute([
             $deliveryDayId,
-            $ward['ward_name'],
-            $ward['reg_info'],
-            $ward['pkg_info'],
-            $ward['total_cards']
+            $wName,
+            $ward['reg_info'] ?? '',
+            $ward['pkg_info'] ?? '',
+            (int)$ward['total_cards']
         ]);
+        $index++;
     }
 
     // Log Activity

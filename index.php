@@ -67,6 +67,14 @@ $availableRuns = $data['availableRuns'];
                     </svg>
                     <span>Upload Excel</span>
                 </button>
+
+                <button class="btn" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; padding: 0.5rem 0.85rem; border-radius: 6px; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer;" onclick="openModal('resetModal')">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                    <span>Reset All Data</span>
+                </button>
             </div>
         </div>
     </header>
@@ -281,7 +289,7 @@ $availableRuns = $data['availableRuns'];
                         <?php else: ?>
                             <?php foreach ($logs as $log): ?>
                                 <li class="log-item">
-                                    <span class="log-message"><?php echo htmlspecialchars($log['details']); ?></span>
+                                    <span class="log-message"><?php echo htmlspecialchars($log['details'] ?? $log['message'] ?? ''); ?></span>
                                     <span class="log-time"><?php echo date('h:i A', strtotime($log['created_at'])); ?></span>
                                 </li>
                             <?php endforeach; ?>
@@ -398,6 +406,31 @@ $availableRuns = $data['availableRuns'];
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" onclick="closeModal('confirmModal')">Cancel</button>
                 <button type="button" class="btn btn-primary" onclick="confirmCompletionAction()">Yes, Mark Completed</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reset All Data Modal -->
+    <div id="resetModal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header" style="background: #fef2f2; border-bottom: 1px solid #fecaca;">
+                <h3 style="color: #991b1b;">⚠️ Reset All Delivery Data</h3>
+                <button class="modal-close" onclick="closeModal('resetModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.95rem; color: #991b1b; font-weight: 600; margin-bottom: 0.75rem;">
+                    Are you sure you want to permanently delete ALL uploaded Excel runs and delivery records?
+                </p>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+                    This will erase all past and active delivery runs, ward data, activity logs, and updates from the database so you can upload fresh Excel data from scratch.
+                </p>
+                <div style="font-size: 0.8rem; color: #991b1b; background: #fff5f5; padding: 0.75rem; border-radius: 6px; border: 1px solid #fca5a5;">
+                    ⚠️ Permanent action: All database history will be wiped.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('resetModal')">Cancel</button>
+                <button type="button" class="btn btn-danger" style="background: #dc2626; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer;" onclick="resetAllData()">Yes, Delete All Data</button>
             </div>
         </div>
     </div>
